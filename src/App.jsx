@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Calendar, Plus, Trash2, TrendingUp, Moon, LogOut, LogIn } from 'lucide-react';
+import { Calendar, Plus, Trash2, TrendingUp, Moon } from 'lucide-react';
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { supabase } from './supabaseClient';
 
@@ -7,9 +7,11 @@ const LifestyleTracker = () => {
   const [habits, setHabits] = useState([]);
   const [trackedData, setTrackedData] = useState({});
   const [newHabitName, setNewHabitName] = useState('');
-  const [selectedDate, setSelectedDate] = useState(new Date(2026, 0, 21));
+  const today = new Date();
+  const [selectedDate, setSelectedDate] = useState(today);
   const [view, setView] = useState('day');
-  const [selectedMonth, setSelectedMonth] = useState(0);
+  const [selectedMonth, setSelectedMonth] = useState(today.getMonth());
+  const [selectedYear, setSelectedYear] = useState(today.getFullYear());
   const [userId, setUserId] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -41,13 +43,38 @@ const LifestyleTracker = () => {
         return;
       }
       
+      // Check if Sleep Schedule exists
+      const hasSleepSchedule = data?.some(h => h.id === 'sleep');
+      
       if (data && data.length > 0) {
-        setHabits(data);
+        // If Sleep Schedule is missing, add it back
+        if (!hasSleepSchedule) {
+          const sleepHabit = { 
+            id: 'sleep', 
+            name: 'Sleep Schedule', 
+            color: '#8b5cf6', 
+            user_id: userId 
+          };
+          await supabase.from('habits').insert([sleepHabit]);
+          setHabits([sleepHabit, ...data]);
+        } else {
+          setHabits(data);
+        }
       } else {
-        // Create default sleep habit
-        const defaultHabit = { id: 'sleep', name: 'Sleep Schedule', color: '#8b5cf6', user_id: userId };
-        await supabase.from('habits').insert([defaultHabit]);
-        setHabits([defaultHabit]);
+        // Create default sleep habit if no habits exist
+        const defaultHabit = { 
+          id: 'sleep', 
+          name: 'Sleep Schedule', 
+          color: '#8b5cf6', 
+          user_id: userId 
+        };
+        const { error: insertError } = await supabase
+          .from('habits')
+          .insert([defaultHabit]);
+        
+        if (!insertError) {
+          setHabits([defaultHabit]);
+        }
       }
       setLoading(false);
     };
@@ -151,15 +178,16 @@ const LifestyleTracker = () => {
     const dateKey = getDateKey(date);
     const dayData = trackedData[dateKey] || {};
     const completed = Object.values(dayData).filter(Boolean).length;
-    return habits.length > 0 ? (completed / habits.length) * 100 : 0;
+    const progress = habits.length > 0 ? (completed / habits.length) * 100 : 0;
+    return Math.min(progress, 100); // Cap at 100%
   };
 
   const getWeekData = () => {
     const weekData = [];
-    const today = new Date(selectedDate);
-    const dayOfWeek = today.getDay();
-    const monday = new Date(today);
-    monday.setDate(today.getDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1));
+    const currentDate = new Date(selectedDate);
+    const dayOfWeek = currentDate.getDay();
+    const monday = new Date(currentDate);
+    monday.setDate(currentDate.getDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1));
 
     for (let i = 0; i < 7; i++) {
       const date = new Date(monday);
@@ -167,10 +195,11 @@ const LifestyleTracker = () => {
       const dateKey = getDateKey(date);
       const dayData = trackedData[dateKey] || {};
       const completed = Object.values(dayData).filter(Boolean).length;
+      const progress = habits.length > 0 ? (completed / habits.length) * 100 : 0;
       
       weekData.push({
         day: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i],
-        progress: habits.length > 0 ? Math.round((completed / habits.length) * 100) : 0,
+        progress: Math.min(Math.round(progress), 100), // Cap at 100%
         date: date.getDate()
       });
     }
@@ -179,18 +208,18 @@ const LifestyleTracker = () => {
 
   const getMonthData = () => {
     const monthData = [];
-    const year = 2026;
-    const daysInMonth = new Date(year, selectedMonth + 1, 0).getDate();
+    const daysInMonth = new Date(selectedYear, selectedMonth + 1, 0).getDate();
 
     for (let day = 1; day <= daysInMonth; day++) {
-      const date = new Date(year, selectedMonth, day);
+      const date = new Date(selectedYear, selectedMonth, day);
       const dateKey = getDateKey(date);
       const dayData = trackedData[dateKey] || {};
       const completed = Object.values(dayData).filter(Boolean).length;
+      const progress = habits.length > 0 ? (completed / habits.length) * 100 : 0;
       
       monthData.push({
         day: day,
-        progress: habits.length > 0 ? Math.round((completed / habits.length) * 100) : 0
+        progress: Math.min(Math.round(progress), 100) // Cap at 100%
       });
     }
     return monthData;
@@ -199,12 +228,12 @@ const LifestyleTracker = () => {
   const getYearData = () => {
     const yearData = [];
     for (let month = 0; month < 12; month++) {
-      const daysInMonth = new Date(2026, month + 1, 0).getDate();
+      const daysInMonth = new Date(selectedYear, month + 1, 0).getDate();
       let totalProgress = 0;
       let daysWithData = 0;
 
       for (let day = 1; day <= daysInMonth; day++) {
-        const date = new Date(2026, month, day);
+        const date = new Date(selectedYear, month, day);
         const dateKey = getDateKey(date);
         const dayData = trackedData[dateKey] || {};
         const completed = Object.values(dayData).filter(Boolean).length;
@@ -214,9 +243,10 @@ const LifestyleTracker = () => {
         }
       }
 
+      const avgProgress = daysWithData > 0 ? totalProgress / daysWithData : 0;
       yearData.push({
         month: months[month].substring(0, 3),
-        progress: daysWithData > 0 ? Math.round(totalProgress / daysWithData) : 0
+        progress: Math.min(Math.round(avgProgress), 100) // Cap at 100%
       });
     }
     return yearData;
@@ -225,9 +255,8 @@ const LifestyleTracker = () => {
   const getDaysInMonth = (month, year) => new Date(year, month + 1, 0).getDate();
 
   const renderCalendar = () => {
-    const year = 2026;
-    const daysInMonth = getDaysInMonth(selectedMonth, year);
-    const firstDay = new Date(year, selectedMonth, 1).getDay();
+    const daysInMonth = getDaysInMonth(selectedMonth, selectedYear);
+    const firstDay = new Date(selectedYear, selectedMonth, 1).getDay();
     const adjustedFirstDay = firstDay === 0 ? 6 : firstDay - 1;
     const days = [];
 
@@ -236,7 +265,7 @@ const LifestyleTracker = () => {
     }
 
     for (let day = 1; day <= daysInMonth; day++) {
-      const date = new Date(year, selectedMonth, day);
+      const date = new Date(selectedYear, selectedMonth, day);
       const progress = getDayProgress(date);
       const isToday = date.toDateString() === selectedDate.toDateString();
 
@@ -264,6 +293,26 @@ const LifestyleTracker = () => {
     return days;
   };
 
+  const changeMonth = (direction) => {
+    let newMonth = selectedMonth + direction;
+    let newYear = selectedYear;
+    
+    if (newMonth > 11) {
+      newMonth = 0;
+      newYear++;
+    } else if (newMonth < 0) {
+      newMonth = 11;
+      newYear--;
+    }
+    
+    setSelectedMonth(newMonth);
+    setSelectedYear(newYear);
+  };
+
+  const changeYear = (direction) => {
+    setSelectedYear(selectedYear + direction);
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-50 flex items-center justify-center">
@@ -280,7 +329,7 @@ const LifestyleTracker = () => {
             <div className="flex items-center gap-3">
               <Calendar className="w-8 h-8 text-purple-600" />
               <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-                2026 Lifestyle Tracker
+                Lifestyle Tracker
               </h1>
             </div>
             <div className="text-sm text-gray-500">User ID: {userId?.substring(0, 10)}...</div>
@@ -410,14 +459,14 @@ const LifestyleTracker = () => {
             <div>
               <div className="flex items-center justify-between mb-4">
                 <button
-                  onClick={() => setSelectedMonth(Math.max(0, selectedMonth - 1))}
+                  onClick={() => changeMonth(-1)}
                   className="px-4 py-2 bg-gray-100 rounded-lg hover:bg-gray-200 transition-all"
                 >
                   ← Prev
                 </button>
-                <h3 className="text-xl font-bold">{months[selectedMonth]} 2026</h3>
+                <h3 className="text-xl font-bold">{months[selectedMonth]} {selectedYear}</h3>
                 <button
-                  onClick={() => setSelectedMonth(Math.min(11, selectedMonth + 1))}
+                  onClick={() => changeMonth(1)}
                   className="px-4 py-2 bg-gray-100 rounded-lg hover:bg-gray-200 transition-all"
                 >
                   Next →
@@ -450,10 +499,24 @@ const LifestyleTracker = () => {
 
           {view === 'year' && (
             <div className="bg-white rounded-xl p-4 border border-gray-200">
-              <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
-                <TrendingUp className="w-5 h-5 text-purple-600" />
-                2026 Year Overview
-              </h3>
+              <div className="flex items-center justify-between mb-4">
+                <button
+                  onClick={() => changeYear(-1)}
+                  className="px-4 py-2 bg-gray-100 rounded-lg hover:bg-gray-200 transition-all"
+                >
+                  ← {selectedYear - 1}
+                </button>
+                <h3 className="text-lg font-semibold flex items-center gap-2">
+                  <TrendingUp className="w-5 h-5 text-purple-600" />
+                  {selectedYear} Year Overview
+                </h3>
+                <button
+                  onClick={() => changeYear(1)}
+                  className="px-4 py-2 bg-gray-100 rounded-lg hover:bg-gray-200 transition-all"
+                >
+                  {selectedYear + 1} →
+                </button>
+              </div>
               <ResponsiveContainer width="100%" height={350}>
                 <BarChart data={getYearData()}>
                   <CartesianGrid strokeDasharray="3 3" />
