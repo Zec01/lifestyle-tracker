@@ -40,42 +40,11 @@ const LifestyleTracker = () => {
       
       if (error) {
         console.error('Error loading habits:', error);
+        setLoading(false);
         return;
       }
       
-      // Check if Sleep Schedule exists
-      const hasSleepSchedule = data?.some(h => h.id === 'sleep');
-      
-      if (data && data.length > 0) {
-        // If Sleep Schedule is missing, add it back
-        if (!hasSleepSchedule) {
-          const sleepHabit = { 
-            id: 'sleep', 
-            name: 'Sleep Schedule', 
-            color: '#8b5cf6', 
-            user_id: userId 
-          };
-          await supabase.from('habits').insert([sleepHabit]);
-          setHabits([sleepHabit, ...data]);
-        } else {
-          setHabits(data);
-        }
-      } else {
-        // Create default sleep habit if no habits exist
-        const defaultHabit = { 
-          id: 'sleep', 
-          name: 'Sleep Schedule', 
-          color: '#8b5cf6', 
-          user_id: userId 
-        };
-        const { error: insertError } = await supabase
-          .from('habits')
-          .insert([defaultHabit]);
-        
-        if (!insertError) {
-          setHabits([defaultHabit]);
-        }
-      }
+      setHabits(data || []);
       setLoading(false);
     };
     
@@ -111,7 +80,7 @@ const LifestyleTracker = () => {
   const addHabit = async () => {
     if (!newHabitName.trim() || !userId) return;
     
-    const colors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#14b8a6'];
+    const colors = ['#8b5cf6', '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#14b8a6'];
     const newHabit = {
       id: `habit_${Date.now()}`,
       name: newHabitName.trim(),
@@ -130,7 +99,7 @@ const LifestyleTracker = () => {
   };
 
   const removeHabit = async (id) => {
-    if (id === 'sleep' || !userId) return;
+    if (!userId) return;
     
     await supabase.from('habits').delete().eq('id', id).eq('user_id', userId);
     await supabase.from('tracked_data').delete().eq('habit_id', id).eq('user_id', userId);
@@ -341,21 +310,26 @@ const LifestyleTracker = () => {
                 <Moon className="w-5 h-5" />
                 Your Habits
               </h2>
-              <div className="space-y-2 mb-4">
-                {habits.map(habit => (
-                  <div key={habit.id} className="flex items-center justify-between bg-white rounded-lg p-3">
-                    <div className="flex items-center gap-2">
-                      <div className="w-3 h-3 rounded-full" style={{ backgroundColor: habit.color }}></div>
-                      <span className="font-medium">{habit.name}</span>
-                    </div>
-                    {habit.id !== 'sleep' && (
+              {habits.length === 0 ? (
+                <div className="text-center py-6 text-gray-500">
+                  <p className="mb-2">No habits yet!</p>
+                  <p className="text-sm">Add your first habit below 👇</p>
+                </div>
+              ) : (
+                <div className="space-y-2 mb-4">
+                  {habits.map(habit => (
+                    <div key={habit.id} className="flex items-center justify-between bg-white rounded-lg p-3">
+                      <div className="flex items-center gap-2">
+                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: habit.color }}></div>
+                        <span className="font-medium">{habit.name}</span>
+                      </div>
                       <button onClick={() => removeHabit(habit.id)} className="text-red-500 hover:text-red-700">
                         <Trash2 className="w-4 h-4" />
                       </button>
-                    )}
-                  </div>
-                ))}
-              </div>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -378,35 +352,43 @@ const LifestyleTracker = () => {
               <h2 className="text-lg font-semibold mb-3">
                 {selectedDate.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
               </h2>
-              <div className="space-y-2">
-                {habits.map(habit => {
-                  const dateKey = getDateKey(selectedDate);
-                  const isChecked = trackedData[dateKey]?.[habit.id] || false;
-                  return (
-                    <label key={habit.id} className="flex items-center gap-3 bg-white rounded-lg p-3 cursor-pointer hover:bg-gray-50 transition-all">
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => toggleHabit(selectedDate, habit.id)}
-                        className="w-5 h-5 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
-                      />
-                      <span className="font-medium">{habit.name}</span>
-                    </label>
-                  );
-                })}
-              </div>
-              <div className="mt-4 p-3 bg-white rounded-lg">
-                <div className="flex justify-between items-center mb-2">
-                  <span className="text-sm font-medium">Day Progress</span>
-                  <span className="text-sm font-bold text-purple-600">{Math.round(getDayProgress(selectedDate))}%</span>
+              {habits.length === 0 ? (
+                <div className="text-center py-8 text-gray-500">
+                  <p>Add some habits to start tracking!</p>
                 </div>
-                <div className="w-full bg-gray-200 rounded-full h-3">
-                  <div
-                    className="bg-gradient-to-r from-blue-500 to-purple-500 h-3 rounded-full transition-all"
-                    style={{ width: `${getDayProgress(selectedDate)}%` }}
-                  ></div>
-                </div>
-              </div>
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    {habits.map(habit => {
+                      const dateKey = getDateKey(selectedDate);
+                      const isChecked = trackedData[dateKey]?.[habit.id] || false;
+                      return (
+                        <label key={habit.id} className="flex items-center gap-3 bg-white rounded-lg p-3 cursor-pointer hover:bg-gray-50 transition-all">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleHabit(selectedDate, habit.id)}
+                            className="w-5 h-5 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                          />
+                          <span className="font-medium">{habit.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-4 p-3 bg-white rounded-lg">
+                    <div className="flex justify-between items-center mb-2">
+                      <span className="text-sm font-medium">Day Progress</span>
+                      <span className="text-sm font-bold text-purple-600">{Math.round(getDayProgress(selectedDate))}%</span>
+                    </div>
+                    <div className="w-full bg-gray-200 rounded-full h-3">
+                      <div
+                        className="bg-gradient-to-r from-blue-500 to-purple-500 h-3 rounded-full transition-all"
+                        style={{ width: `${getDayProgress(selectedDate)}%` }}
+                      ></div>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
