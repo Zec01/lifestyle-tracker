@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Calendar, Plus, Trash2, TrendingUp, Moon } from 'lucide-react';
+import { Calendar, Plus, Trash2, TrendingUp, Moon, LogOut } from 'lucide-react';
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { supabase } from './supabaseClient';
 
 const LifestyleTracker = () => {
+  const [user, setUser] = useState(null);
   const [habits, setHabits] = useState([]);
   const [trackedData, setTrackedData] = useState({});
   const [newHabitName, setNewHabitName] = useState('');
@@ -12,54 +13,57 @@ const LifestyleTracker = () => {
   const [view, setView] = useState('day');
   const [selectedMonth, setSelectedMonth] = useState(today.getMonth());
   const [selectedYear, setSelectedYear] = useState(today.getFullYear());
-  const [userId, setUserId] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const months = ['January', 'February', 'March', 'April', 'May', 'June', 
                   'July', 'August', 'September', 'October', 'November', 'December'];
 
-  // Simple auth - generate or retrieve user ID
+  // Check for existing session and set up auth listener
   useEffect(() => {
-    let uid = localStorage.getItem('lifestyle_user_id');
-    if (!uid) {
-      uid = 'user_' + Math.random().toString(36).substr(2, 9);
-      localStorage.setItem('lifestyle_user_id', uid);
-    }
-    setUserId(uid);
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null);
+      setLoading(false);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+    });
+
+    return () => subscription.unsubscribe();
   }, []);
 
   // Load habits from database
   useEffect(() => {
-    if (!userId) return;
+    if (!user) return;
     
     const loadHabits = async () => {
       const { data, error } = await supabase
         .from('habits')
         .select('*')
-        .eq('user_id', userId);
+        .eq('user_id', user.id);
       
       if (error) {
         console.error('Error loading habits:', error);
-        setLoading(false);
         return;
       }
       
       setHabits(data || []);
-      setLoading(false);
     };
     
     loadHabits();
-  }, [userId]);
+  }, [user]);
 
   // Load tracked data from database
   useEffect(() => {
-    if (!userId) return;
+    if (!user) return;
     
     const loadTrackedData = async () => {
       const { data, error } = await supabase
         .from('tracked_data')
         .select('*')
-        .eq('user_id', userId);
+        .eq('user_id', user.id);
       
       if (error) {
         console.error('Error loading tracked data:', error);
@@ -75,17 +79,34 @@ const LifestyleTracker = () => {
     };
     
     loadTrackedData();
-  }, [userId]);
+  }, [user]);
+
+  const signInWithGoogle = async () => {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin
+      }
+    });
+    if (error) console.error('Error logging in:', error);
+  };
+
+  const signOut = async () => {
+    const { error } = await supabase.auth.signOut();
+    if (error) console.error('Error logging out:', error);
+    setHabits([]);
+    setTrackedData({});
+  };
 
   const addHabit = async () => {
-    if (!newHabitName.trim() || !userId) return;
+    if (!newHabitName.trim() || !user) return;
     
     const colors = ['#8b5cf6', '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#14b8a6'];
     const newHabit = {
       id: `habit_${Date.now()}`,
       name: newHabitName.trim(),
       color: colors[habits.length % colors.length],
-      user_id: userId
+      user_id: user.id
     };
     
     const { error } = await supabase.from('habits').insert([newHabit]);
@@ -99,10 +120,10 @@ const LifestyleTracker = () => {
   };
 
   const removeHabit = async (id) => {
-    if (!userId) return;
+    if (!user) return;
     
-    await supabase.from('habits').delete().eq('id', id).eq('user_id', userId);
-    await supabase.from('tracked_data').delete().eq('habit_id', id).eq('user_id', userId);
+    await supabase.from('habits').delete().eq('id', id).eq('user_id', user.id);
+    await supabase.from('tracked_data').delete().eq('habit_id', id).eq('user_id', user.id);
     
     setHabits(habits.filter(h => h.id !== id));
     const newData = { ...trackedData };
@@ -113,7 +134,7 @@ const LifestyleTracker = () => {
   };
 
   const toggleHabit = async (date, habitId) => {
-    if (!userId) return;
+    if (!user) return;
     
     const dateKey = date.toISOString().split('T')[0];
     const currentValue = trackedData[dateKey]?.[habitId] || false;
@@ -122,7 +143,7 @@ const LifestyleTracker = () => {
     const { error } = await supabase
       .from('tracked_data')
       .upsert({
-        user_id: userId,
+        user_id: user.id,
         date: dateKey,
         habit_id: habitId,
         completed: newValue
@@ -148,7 +169,7 @@ const LifestyleTracker = () => {
     const dayData = trackedData[dateKey] || {};
     const completed = Object.values(dayData).filter(Boolean).length;
     const progress = habits.length > 0 ? (completed / habits.length) * 100 : 0;
-    return Math.min(progress, 100); // Cap at 100%
+    return Math.min(progress, 100);
   };
 
   const getWeekData = () => {
@@ -168,7 +189,7 @@ const LifestyleTracker = () => {
       
       weekData.push({
         day: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i],
-        progress: Math.min(Math.round(progress), 100), // Cap at 100%
+        progress: Math.min(Math.round(progress), 100),
         date: date.getDate()
       });
     }
@@ -188,7 +209,7 @@ const LifestyleTracker = () => {
       
       monthData.push({
         day: day,
-        progress: Math.min(Math.round(progress), 100) // Cap at 100%
+        progress: Math.min(Math.round(progress), 100)
       });
     }
     return monthData;
@@ -215,7 +236,7 @@ const LifestyleTracker = () => {
       const avgProgress = daysWithData > 0 ? totalProgress / daysWithData : 0;
       yearData.push({
         month: months[month].substring(0, 3),
-        progress: Math.min(Math.round(avgProgress), 100) // Cap at 100%
+        progress: Math.min(Math.round(avgProgress), 100)
       });
     }
     return yearData;
@@ -285,11 +306,40 @@ const LifestyleTracker = () => {
   if (loading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-50 flex items-center justify-center">
-        <div className="text-xl font-semibold text-purple-600">Loading your tracker...</div>
+        <div className="text-xl font-semibold text-purple-600">Loading...</div>
       </div>
     );
   }
 
+  // Login Screen
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-50 flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl shadow-xl p-8 max-w-md w-full text-center">
+          <Calendar className="w-16 h-16 text-purple-600 mx-auto mb-4" />
+          <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent mb-2">
+            Lifestyle Tracker
+          </h1>
+          <p className="text-gray-600 mb-8">Track your habits across all your devices</p>
+          
+          <button
+            onClick={signInWithGoogle}
+            className="w-full flex items-center justify-center gap-3 bg-white border-2 border-gray-300 rounded-lg px-6 py-3 font-semibold text-gray-700 hover:bg-gray-50 transition-all"
+          >
+            <svg className="w-6 h-6" viewBox="0 0 24 24">
+              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+            </svg>
+            Sign in with Google
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Main App
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-50 p-4">
       <div className="max-w-7xl mx-auto">
@@ -301,7 +351,18 @@ const LifestyleTracker = () => {
                 Lifestyle Tracker
               </h1>
             </div>
-            <div className="text-sm text-gray-500">User ID: {userId?.substring(0, 10)}...</div>
+            <div className="flex items-center gap-3">
+              <div className="text-sm text-gray-600">
+                {user.email}
+              </div>
+              <button
+                onClick={signOut}
+                className="flex items-center gap-2 px-4 py-2 bg-gray-100 rounded-lg hover:bg-gray-200 transition-all text-sm font-medium"
+              >
+                <LogOut className="w-4 h-4" />
+                Sign Out
+              </button>
+            </div>
           </div>
 
           <div className="grid md:grid-cols-2 gap-6 mb-6">
