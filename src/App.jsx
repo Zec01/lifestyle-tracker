@@ -85,7 +85,7 @@ const LifestyleTracker = () => {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: window.location.origin
+        redirectTo: `${window.location.origin}/`
       }
     });
     if (error) console.error('Error logging in:', error);
@@ -344,20 +344,20 @@ const LifestyleTracker = () => {
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-50 p-4">
       <div className="max-w-7xl mx-auto">
         <div className="bg-white rounded-2xl shadow-xl p-6 mb-6">
-          <div className="flex items-center justify-between mb-6">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-3">
             <div className="flex items-center gap-3">
               <Calendar className="w-8 h-8 text-purple-600" />
               <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
                 Lifestyle Tracker
               </h1>
             </div>
-            <div className="flex items-center gap-3">
-              <div className="text-sm text-gray-600">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 w-full sm:w-auto">
+              <div className="text-sm text-gray-600 truncate max-w-[200px] sm:max-w-none">
                 {user.email}
               </div>
               <button
                 onClick={signOut}
-                className="flex items-center gap-2 px-4 py-2 bg-gray-100 rounded-lg hover:bg-gray-200 transition-all text-sm font-medium"
+                className="flex items-center gap-2 px-4 py-2 bg-gray-100 rounded-lg hover:bg-gray-200 transition-all text-sm font-medium whitespace-nowrap"
               >
                 <LogOut className="w-4 h-4" />
                 Sign Out
